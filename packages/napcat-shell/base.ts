@@ -38,6 +38,7 @@ import { loadNapcatConfig } from '@/napcat-core/helper/config';
 import { logSubscription, LogWrapper } from '@/napcat-core/helper/log';
 import { proxiedListenerOf } from '@/napcat-core/helper/proxy-handler';
 import { createOfflineRecovery } from '@/napcat-core/helper/offline-recovery';
+import { createQuickLoginListRefresher, type QuickLoginListRefresher } from '@/napcat-core/helper/quick-login-list';
 import { QQBasicInfoWrapper } from '@/napcat-core/helper/qq-basic-info';
 import { statusHelperSubscription } from '@/napcat-core/helper/status';
 import { applyPendingUpdates } from '@/napcat-webui-backend/src/api/UpdateNapCat';
@@ -115,6 +116,14 @@ async function handleLogin (
   historyLoginList: LoginListItem[]
 ): Promise<SelfInfo> {
   const context = { isLogined: false, loginFlowInitialized: false };
+  const refreshQuickLoginList = createQuickLoginListRefresher({
+    loginService,
+    onUpdated: (list, uins) => {
+      WebUiDataRuntime.setQQQuickLoginList(uins);
+      WebUiDataRuntime.setQQNewLoginList(list);
+    },
+    onError: (e) => logger.logError('[Core] [Login] 获取登录列表失败:', e),
+  });
   let inner_resolve: (value: SelfInfo) => void;
   const selfInfo: Promise<SelfInfo> = new Promise((resolve) => {
     inner_resolve = resolve;
@@ -131,6 +140,7 @@ async function handleLogin (
     context.isLogined = true;
     WebUiDataRuntime.setQQLoginStatus(true);
     WebUiDataRuntime.setQQLoginError('');
+    refreshQuickLoginList({ force: true });
     const oneBotContext = WebUiDataRuntime.getOneBotContext();
     if (oneBotContext?.core?.selfInfo) {
       oneBotContext.core.selfInfo.online = true;
@@ -144,6 +154,9 @@ async function handleLogin (
       nick: '',
       online: true,
     });
+  };
+  loginListener.onLoginRecordUpdate = () => {
+    refreshQuickLoginList({ force: true });
   };
   loginListener.onLoginDisConnected = () => {
     context.isLogined = false;
@@ -160,9 +173,10 @@ async function handleLogin (
     waitForNetworkConnection(loginService, logger).then(async () => {
       if (!context.loginFlowInitialized) {
         context.loginFlowInitialized = true;
-        await handleLoginInner(context, logger, loginService, quickLoginUin, historyLoginList);
+        await handleLoginInner(context, logger, loginService, quickLoginUin, historyLoginList, refreshQuickLoginList);
         return;
       }
+      refreshQuickLoginList({ force: true });
       if (!context.isLogined) {
         WebUiDataRuntime.setQQLoginPhase('generating_qrcode');
         const requested = loginService.getQRCodePicture();
@@ -219,7 +233,7 @@ async function handleLogin (
   loginService.connect();
   return await selfInfo;
 }
-async function handleLoginInner (context: { isLogined: boolean; loginFlowInitialized: boolean; }, logger: LogWrapper, loginService: NodeIKernelLoginService, quickLoginUin: string | undefined, historyLoginList: LoginListItem[]) {
+async function handleLoginInner (context: { isLogined: boolean; loginFlowInitialized: boolean; }, logger: LogWrapper, loginService: NodeIKernelLoginService, quickLoginUin: string | undefined, historyLoginList: LoginListItem[], refreshQuickLoginList: QuickLoginListRefresher) {
   const resolveQuickPasswordMd5 = (): string | undefined => {
     const quickPasswordMd5 = process.env['NAPCAT_QUICK_PASSWORD_MD5']?.trim();
     if (quickPasswordMd5) {
@@ -269,6 +283,7 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
           } else {
             WebUiDataRuntime.setQQLoginStatus(true);
             WebUiDataRuntime.setQQLoginError('');
+            refreshQuickLoginList({ force: true });
             resolve({ result: true, message: '' });
           }
         }).catch((e) => {
@@ -337,6 +352,7 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
           } else {
             WebUiDataRuntime.setQQLoginStatus(true);
             WebUiDataRuntime.setQQLoginError('');
+            refreshQuickLoginList({ force: true });
             resolve({ result: true, message: '' });
           }
         }).catch((e) => {
@@ -429,6 +445,7 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
           } else {
             WebUiDataRuntime.setQQLoginStatus(true);
             WebUiDataRuntime.setQQLoginError('');
+            refreshQuickLoginList({ force: true });
             resolve({ result: true, message: '' });
           }
         }).catch((e) => {
@@ -477,6 +494,7 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
           } else {
             WebUiDataRuntime.setQQLoginStatus(true);
             WebUiDataRuntime.setQQLoginError('');
+            refreshQuickLoginList({ force: true });
             resolve({ result: true, message: '' });
           }
         }).catch((e) => {
@@ -502,6 +520,8 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
             WebUiDataRuntime.setQQLoginError(errMsg);
             const { success, attempted } = await tryPasswordFallbackLogin(quickLoginUin);
             if (!success && !attempted && !context.isLogined) loginService.getQRCodePicture();
+          } else {
+            refreshQuickLoginList({ force: true });
           }
         })
         .catch(async (error) => {
@@ -541,12 +561,10 @@ async function handleLoginInner (context: { isLogined: boolean; loginFlowInitial
     }
   }
 
-  loginService.getLoginList().then((res) => {
-    // 遍历 res.LocalLoginInfoList[x].isQuickLogin是否可以 res.LocalLoginInfoList[x].uin 转为string 加入string[] 最后遍历完成调用WebUiDataRuntime.setQQQuickLoginList
-    const list = res.LocalLoginInfoList.filter((item) => item.isQuickLogin);
-    WebUiDataRuntime.setQQQuickLoginList(list.map((item) => item.uin.toString()));
-    WebUiDataRuntime.setQQNewLoginList(list);
+  WebUiDataRuntime.setRefreshQuickLoginListCallback(async () => {
+    await refreshQuickLoginList();
   });
+  refreshQuickLoginList({ force: true });
 }
 
 async function initializeSession (
@@ -811,6 +829,9 @@ export class NapCatShell {
 
   async InitNapCat () {
     await this.core.initCore();
+
+    // 登录并完成核心初始化后再次刷新快速登录列表，避免登录瞬间凭据尚未落盘导致缓存滞后
+    WebUiDataRuntime.refreshQuickLoginList();
 
     // // 测试 DatabaseApi
     // if (this.core.dbPassphrase) {

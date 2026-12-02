@@ -147,12 +147,14 @@ export const QQSetQuickLoginHandler: RequestHandler = async (req, res) => {
 
 // 获取快速登录列表
 export const QQGetQuickLoginListHandler: RequestHandler = async (_, res) => {
+  await WebUiDataRuntime.refreshQuickLoginList();
   const quickLoginList = WebUiDataRuntime.getQQQuickLoginList();
   return sendSuccess(res, quickLoginList);
 };
 
 // 获取快速登录列表（新）
 export const QQGetLoginListNewHandler: RequestHandler = async (_, res) => {
+  await WebUiDataRuntime.refreshQuickLoginList();
   const newLoginList = WebUiDataRuntime.getQQNewLoginList();
   return sendSuccess(res, newLoginList);
 };

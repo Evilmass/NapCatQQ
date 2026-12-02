@@ -47,6 +47,9 @@ const LoginRuntime: LoginRuntimeType = {
     onRestartProcessRequested: async () => {
       return { result: false, message: '重启功能未初始化' };
     },
+    onRefreshQuickLoginList: async () => {
+      // 默认空实现，由 shell / framework 注册真实刷新回调
+    },
     QQLoginList: [],
     NewQQLoginList: [],
   },
@@ -145,6 +148,18 @@ export const WebUiDataRuntime = {
 
   setQQNewLoginList (list: LoginRuntimeType['NapCatHelper']['NewQQLoginList']): void {
     LoginRuntime.NapCatHelper.NewQQLoginList = list;
+  },
+
+  setRefreshQuickLoginListCallback (func: LoginRuntimeType['NapCatHelper']['onRefreshQuickLoginList']): void {
+    LoginRuntime.NapCatHelper.onRefreshQuickLoginList = func;
+  },
+
+  refreshQuickLoginList: async function (): Promise<void> {
+    try {
+      await LoginRuntime.NapCatHelper.onRefreshQuickLoginList();
+    } catch {
+      // 刷新失败时保留现有缓存，避免中断接口响应
+    }
   },
 
   setQuickLoginCall (func: LoginRuntimeType['NapCatHelper']['onQuickLoginRequested']): void {

@@ -73,6 +73,7 @@ export interface LoginRuntimeType {
     onNewDeviceLoginRequested: (uin: string, passwordMd5: string, newDevicePullQrCodeSig: string) => Promise<{ result: boolean; message: string; needNewDevice?: boolean; jumpUrl?: string; newDevicePullQrCodeSig?: string; }>;
     onOB11ConfigChanged: (ob11: OneBotConfig) => Promise<void>;
     onRestartProcessRequested: () => Promise<{ result: boolean; message: string; }>;
+    onRefreshQuickLoginList: () => Promise<void>;
     QQLoginList: string[];
     NewQQLoginList: LoginListItem[];
   };

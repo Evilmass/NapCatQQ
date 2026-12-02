@@ -10,6 +10,7 @@ import { QQBasicInfoWrapper } from '@/napcat-core/helper/qq-basic-info';
 import { InstanceContext, loadQQWrapper, NapCatCore, NapCatCoreWorkingEnv, NodeIKernelLoginListener, NodeIKernelLoginService, NodeIQQNTWrapperSession, SelfInfo, WrapperNodeApi } from '@/napcat-core';
 import { proxiedListenerOf } from '@/napcat-core/helper/proxy-handler';
 import { createOfflineRecovery } from '@/napcat-core/helper/offline-recovery';
+import { createQuickLoginListRefresher, type QuickLoginListRefresher } from '@/napcat-core/helper/quick-login-list';
 import { statusHelperSubscription } from '@/napcat-core/helper/status';
 import { applyPendingUpdates } from '@/napcat-webui-backend/src/api/UpdateNapCat';
 import { WebUiDataRuntime } from '@/napcat-webui-backend/src/helper/Data';
@@ -90,6 +91,18 @@ export async function NCoreInitFramework (
   WebUiDataRuntime.setWorkingEnv(NapCatCoreWorkingEnv.Framework);
   InitWebUi(logger, pathWrapper, logSubscription, statusHelperSubscription).then().catch(e => logger.logError(e));
 
+  const refreshQuickLoginList = createQuickLoginListRefresher({
+    loginService,
+    onUpdated: (list, uins) => {
+      WebUiDataRuntime.setQQQuickLoginList(uins);
+      WebUiDataRuntime.setQQNewLoginList(list);
+    },
+    onError: (e) => logger.logError('[NapCat] [Framework] 获取登录列表失败:', e),
+  });
+  WebUiDataRuntime.setRefreshQuickLoginListCallback(async () => {
+    await refreshQuickLoginList();
+  });
+
   // 直到登录成功后，执行下一步
   const selfInfo = await new Promise<SelfInfo>((resolve) => {
     const loginContext = { isLogined: false };
@@ -106,6 +119,7 @@ export async function NCoreInitFramework (
       loginContext.isLogined = true;
       WebUiDataRuntime.setQQLoginStatus(true);
       WebUiDataRuntime.setQQLoginError('');
+      refreshQuickLoginList({ force: true });
       const oneBotContext = WebUiDataRuntime.getOneBotContext();
       if (oneBotContext?.core?.selfInfo) {
         oneBotContext.core.selfInfo.online = true;
@@ -149,17 +163,17 @@ export async function NCoreInitFramework (
     loginListener.onLoginConnected = () => {
       logger.log('[NapCat] [Framework] 登录服务已连接');
       // 注册 WebUI 登录操作回调
-      registerWebUiLoginCallbacks(loginService, loginContext, logger);
+      registerWebUiLoginCallbacks(loginService, loginContext, logger, refreshQuickLoginList);
       // 获取历史登录列表供 WebUI 使用
-      loginService.getLoginList().then((res) => {
-        const list = res.LocalLoginInfoList.filter((item) => item.isQuickLogin);
-        WebUiDataRuntime.setQQQuickLoginList(list.map((item) => item.uin.toString()));
-        WebUiDataRuntime.setQQNewLoginList(list);
-      }).catch(e => logger.logError('[NapCat] [Framework] 获取登录列表失败:', e));
+      refreshQuickLoginList({ force: true });
       if (!loginContext.isLogined) {
         const requested = loginService.getQRCodePicture();
         logger.logWarn('[NapCat] [Framework] 登录服务连接完成，正在获取二维码', { requested, msfStatus: loginService.getMsfStatus() });
       }
+    };
+
+    loginListener.onLoginRecordUpdate = () => {
+      refreshQuickLoginList({ force: true });
     };
 
     loginListener.onQRCodeSessionUserScaned = () => {
@@ -185,6 +199,9 @@ export async function NCoreInitFramework (
     loaderObject.core.dbPassphrase = dbPassphrase;
   }
   await loaderObject.core.initCore();
+
+  // 登录并完成核心初始化后再次刷新快速登录列表，避免登录瞬间凭据尚未落盘导致缓存滞后
+  refreshQuickLoginList({ force: true });
 
   // 登录成功后设置数据路径
   WebUiDataRuntime.setQQDataPath(loaderObject.core.dataPath);
@@ -255,7 +272,8 @@ export async function NCoreInitFramework (
 function registerWebUiLoginCallbacks (
   loginService: NodeIKernelLoginService,
   loginContext: { isLogined: boolean; },
-  logger: LogWrapper
+  logger: LogWrapper,
+  refreshQuickLoginList: QuickLoginListRefresher
 ) {
   // 刷新二维码
   WebUiDataRuntime.setRefreshQRCodeCallback(async () => {
@@ -294,6 +312,7 @@ function registerWebUiLoginCallbacks (
           loginContext.isLogined = true;
           WebUiDataRuntime.setQQLoginStatus(true);
           WebUiDataRuntime.setQQLoginError('');
+          refreshQuickLoginList({ force: true });
           resolve({ result: true, message: '' });
         }
       }).catch((e) => {
@@ -336,6 +355,7 @@ function registerWebUiLoginCallbacks (
           loginContext.isLogined = true;
           WebUiDataRuntime.setQQLoginStatus(true);
           WebUiDataRuntime.setQQLoginError('');
+          refreshQuickLoginList({ force: true });
           resolve({ result: true, message: '' });
         }
       }).catch((e) => {
@@ -375,6 +395,7 @@ function registerWebUiLoginCallbacks (
           loginContext.isLogined = true;
           WebUiDataRuntime.setQQLoginStatus(true);
           WebUiDataRuntime.setQQLoginError('');
+          refreshQuickLoginList({ force: true });
           resolve({ result: true, message: '' });
         }
       }).catch((e) => {
@@ -414,6 +435,7 @@ function registerWebUiLoginCallbacks (
           loginContext.isLogined = true;
           WebUiDataRuntime.setQQLoginStatus(true);
           WebUiDataRuntime.setQQLoginError('');
+          refreshQuickLoginList({ force: true });
           resolve({ result: true, message: '' });
         }
       }).catch((e) => {
