@@ -126,7 +126,11 @@ RUN set -eux; \
       "})();" \
       > /opt/QQ/resources/app/loadNapCat.js; \
     jq '.main = "./loadNapCat.js"' /opt/QQ/resources/app/package.json > /opt/QQ/resources/app/package.json.tmp; \
-    mv /opt/QQ/resources/app/package.json.tmp /opt/QQ/resources/app/package.json
+    mv /opt/QQ/resources/app/package.json.tmp /opt/QQ/resources/app/package.json; \
+    chmod -R a+rX /opt/QQ; \
+    find /opt/QQ -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) -exec chmod a+rx {} +; \
+    chmod a+rx /opt/QQ/qq 2>/dev/null || true; \
+    chmod a+rx /opt/QQ/chrome_crashpad_handler 2>/dev/null || true
 
 # ==============================================================================
 # Stage 3: Minimal Linux Runtime Image
@@ -205,6 +209,11 @@ WORKDIR /app
 COPY --from=qq-installer /opt/QQ /opt/QQ
 COPY --from=builder /out/napcat /app/napcat
 COPY --from=builder /out/napcat-defaults /app/napcat-defaults
+
+# AppImage extraction leaves some LinuxQQ directories as 0700 (root only); the non-root
+# runtime user must be able to traverse them (otherwise: major.node Permission denied).
+# Only directory modes are changed, so no large file layers are duplicated.
+RUN find /opt/QQ -type d -exec chmod a+rx {} +
 
 # Copy entrypoint script and normalize line endings for Windows checkouts
 COPY docker/entrypoint.sh /app/entrypoint.sh
