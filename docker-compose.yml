@@ -1,0 +1,56 @@
+services:
+  napcat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NAPCAT_VERSION: ${NAPCAT_VERSION:-}
+        QQ_URL_X86_64: ${QQ_URL_X86_64:-https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_x86_64.AppImage}
+        QQ_URL_ARM64: ${QQ_URL_ARM64:-https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.AppImage}
+    image: ${NAPCAT_IMAGE:-napcatqq:local}
+    container_name: ${NAPCAT_CONTAINER_NAME:-napcat}
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    shm_size: "512m"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      NAPCAT_UID: ${NAPCAT_UID:-1000}
+      NAPCAT_GID: ${NAPCAT_GID:-1000}
+      # WebUI 配置（留空时首次启动自动生成随机 Token 并在日志中打印）
+      NAPCAT_WEBUI_SECRET_KEY: ${NAPCAT_WEBUI_SECRET_KEY:-}
+      NAPCAT_WEBUI_PREFERRED_PORT: ${NAPCAT_WEBUI_PREFERRED_PORT:-6099}
+      # 自动快速登录配置（可选，首次请先通过 WebUI 扫码登录保存登录态）
+      NAPCAT_QUICK_ACCOUNT: ${NAPCAT_QUICK_ACCOUNT:-}
+      NAPCAT_QUICK_PASSWORD: ${NAPCAT_QUICK_PASSWORD:-}
+      NAPCAT_QUICK_PASSWORD_MD5: ${NAPCAT_QUICK_PASSWORD_MD5:-}
+      # 网络代理配置（可选，SOCKS5 代理）
+      NAPCAT_PROXY_ADDRESS: ${NAPCAT_PROXY_ADDRESS:-}
+      NAPCAT_PROXY_PORT: ${NAPCAT_PROXY_PORT:-}
+    ports:
+      # OneBot HTTP 服务端口（需在 WebUI 网络配置中将监听地址设为 0.0.0.0）
+      - "${ONEBOT_HTTP_PORT:-3000}:3000"
+      # OneBot WebSocket 服务端口（需在 WebUI 网络配置中将监听地址设为 0.0.0.0）
+      - "${ONEBOT_WS_PORT:-3001}:3001"
+      # NapCat WebUI 管理面板端口
+      - "${WEBUI_PORT:-6099}:${NAPCAT_WEBUI_PREFERRED_PORT:-6099}"
+    volumes:
+      # NapCat / OneBot / WebUI 配置文件
+      - ./docker-data/config:/app/napcat/config
+      # 运行日志
+      - ./docker-data/logs:/app/napcat/logs
+      # 插件目录
+      - ./docker-data/plugins:/app/napcat/plugins
+      # QQ 登录态与本地数据
+      - ./docker-data/qq:/app/.config/QQ
+    networks:
+      - napcat-net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  napcat-net:
+    driver: bridge

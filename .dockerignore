@@ -1,0 +1,39 @@
+# Git & Editor metadata
+.git
+.gitignore
+.github
+.vscode
+.idea
+.claude
+.DS_Store
+
+# Dependencies & Build outputs
+node_modules
+**/node_modules
+dist
+**/dist
+out
+packages/napcat-vite/dist
+
+# Local dev & runtime artifacts
+devconfig
+docker-data
+tests/run
+*.log
+*.db
+*.db-wal
+*.db-shm
+bun.lockb
+checkVersion.sh
+.env
+.env.*
+!.env.example
+packages/napcat-develop/config/.env
+
+# Docker & Documentation (keep docker/entrypoint.sh!)
+Dockerfile
+docker-compose*.yml
+docker-compose*.yaml
+docs
+*.md
+logo.png

@@ -35,6 +35,18 @@ _Modern protocol-side framework implemented based on NTQQ._
 
 > 项目非盈利，涉及 对接问题/基础问题/下层框架问题 请自行搜索解决，本项目社区不提供此类解答。
 
+### Docker 快速部署
+
+本仓库内置多阶段 `Dockerfile` 与 `docker-compose.yml`（支持 `linux/amd64` 与 `linux/arm64`），可直接从源码一键构建并启动：
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose logs -f napcat
+```
+
+启动后访问 `http://<宿主机IP>:6099/webui` 完成扫码登录与 OneBot 配置。详细的构建参数、环境变量、目录持久化及多容器网络说明请参阅 [Docker 构建与部署指南](./docs/DOCKER.md)。
+
 ## Link
 
 | Docs | [![Github.IO](https://img.shields.io/badge/docs%20on-Github.IO-orange)](https://napneko.github.io/) | [![Cloudflare.Worker](https://img.shields.io/badge/docs%20on-Cloudflare.Worker-black)](https://doc.napneko.icu/) | [![Cloudflare.HKServer](https://img.shields.io/badge/docs%20on-Cloudflare.HKServer-informational)](https://napcat.napneko.icu/) |
