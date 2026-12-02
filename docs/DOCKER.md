@@ -85,7 +85,7 @@ docker build -t napcatqq:local .
 # 指定 NapCat 版本号或自定义 LinuxQQ 下载地址
 docker build \
   --build-arg NAPCAT_VERSION=4.10.7 \
-  --build-arg QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_x86_64.AppImage" \
+  --build-arg QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_x86_64_01.AppImage" \
   -t napcatqq:local .
 ```
 
