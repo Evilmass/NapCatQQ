@@ -69,4 +69,10 @@ describe('QQ AppID lookup', () => {
     expect(info.getAppidV2()).toEqual({ appid: '537999999', qua: 'fallback-qua' });
     expect(info.getAppidV2ByMajor).toHaveBeenCalledWith('3.2.99-99999');
   });
+
+  it('formats fallback QUA with NQ prefix and single build suffix', () => {
+    vi.mocked(info.getFullQQVersion).mockReturnValue('3.2.35-54395');
+
+    expect(info.getQUAFallback()).toMatch(/^V1_(WIN|MAC|LNX)_NQ_3\.2\.35_54395_GW_B$/);
+  });
 });

@@ -344,13 +344,26 @@ async function startMasterProcess (): Promise<void> {
 
   // 优雅关闭处理
   const shutdown = () => {
+    if (isShuttingDown) return;
     isShuttingDown = true;
-    if (currentWorker) {
-      currentWorker.postMessage({ type: 'shutdown' });
-      setTimeout(() => {
-        currentWorker?.kill();
+    const worker = currentWorker;
+    if (worker) {
+      let exited = false;
+      const finish = () => {
+        if (exited) return;
+        exited = true;
         process.exit(0);
-      }, 1000);
+      };
+      const timeout = setTimeout(() => {
+        logger.logWarn('[NapCat] [Process] Worker 进程未在 5 秒内退出，强制终止');
+        worker.kill();
+        finish();
+      }, 5000);
+      worker.once('exit', () => {
+        clearTimeout(timeout);
+        finish();
+      });
+      worker.postMessage({ type: 'shutdown' });
     } else {
       process.exit(0);
     }
@@ -424,6 +437,13 @@ async function startWorkerProcess (): Promise<void> {
 async function main (): Promise<void> {
   // 单进程模式：直接启动核心
   if (ENV.isMultiProcessDisabled) {
+    const exitCleanly = () => {
+      if (isShuttingDown) return;
+      isShuttingDown = true;
+      setTimeout(() => process.exit(0), 100);
+    };
+    process.on('SIGINT', exitCleanly);
+    process.on('SIGTERM', exitCleanly);
     await NCoreInitShell();
     return;
   }

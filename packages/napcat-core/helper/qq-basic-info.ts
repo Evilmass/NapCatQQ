@@ -60,10 +60,14 @@ export class QQBasicInfoWrapper {
 
   // 此方法不要直接使用
   getQUAFallback () {
+    const fullVersion = this.getFullQQVersion();
+    const [baseVersion, embeddedBuild] = fullVersion.split('-');
+    const buildStr = embeddedBuild ?? this.getQQBuildStr() ?? '';
+    const versionPart = buildStr ? `${baseVersion}_${buildStr}` : baseVersion;
     const platformMapping: Partial<Record<NodeJS.Platform, string>> = {
-      win32: `V1_WIN_${this.getFullQQVersion()}_${this.getQQBuildStr()}_GW_B`,
-      darwin: `V1_MAC_${this.getFullQQVersion()}_${this.getQQBuildStr()}_GW_B`,
-      linux: `V1_LNX_${this.getFullQQVersion()}_${this.getQQBuildStr()}_GW_B`,
+      win32: `V1_WIN_NQ_${versionPart}_GW_B`,
+      darwin: `V1_MAC_NQ_${versionPart}_GW_B`,
+      linux: `V1_LNX_NQ_${versionPart}_GW_B`,
     };
     return platformMapping[systemPlatform] ?? (platformMapping.win32)!;
   }

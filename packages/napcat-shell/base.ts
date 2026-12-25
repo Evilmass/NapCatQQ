@@ -116,6 +116,14 @@ async function handleLogin (
   historyLoginList: LoginListItem[]
 ): Promise<SelfInfo> {
   const context = { isLogined: false, loginFlowInitialized: false };
+  let loginFlowStarting = false;
+  let connectWatchdog: ReturnType<typeof setTimeout> | null = null;
+  const clearConnectWatchdog = () => {
+    if (connectWatchdog) {
+      clearTimeout(connectWatchdog);
+      connectWatchdog = null;
+    }
+  };
   const refreshQuickLoginList = createQuickLoginListRefresher({
     loginService,
     onUpdated: (list, uins) => {
@@ -137,6 +145,7 @@ async function handleLogin (
     WebUiDataRuntime.setQQLoginError(tips);
   };
   loginListener.onQRCodeLoginSucceed = async (loginResult) => {
+    clearConnectWatchdog();
     context.isLogined = true;
     WebUiDataRuntime.setQQLoginStatus(true);
     WebUiDataRuntime.setQQLoginError('');
@@ -169,10 +178,17 @@ async function handleLogin (
     WebUiDataRuntime.setQQLoginStatus(false);
     WebUiDataRuntime.setQQLoginPhase('offline');
   };
-  loginListener.onLoginConnected = () => {
+  const triggerLoginConnected = () => {
+    clearConnectWatchdog();
+    if (!context.loginFlowInitialized) {
+      if (loginFlowStarting) return;
+      loginFlowStarting = true;
+    }
     waitForNetworkConnection(loginService, logger).then(async () => {
       if (!context.loginFlowInitialized) {
         context.loginFlowInitialized = true;
+        loginFlowStarting = false;
+        WebUiDataRuntime.setQQLoginError('');
         await handleLoginInner(context, logger, loginService, quickLoginUin, historyLoginList, refreshQuickLoginList);
         return;
       }
@@ -182,7 +198,13 @@ async function handleLogin (
         const requested = loginService.getQRCodePicture();
         logger.logWarn('[Core] [Login] 登录服务重连完成，正在获取二维码', { requested, msfStatus: loginService.getMsfStatus() });
       }
-    }).catch(e => logger.logError(e));
+    }).catch(e => {
+      loginFlowStarting = false;
+      logger.logError(e);
+    });
+  };
+  loginListener.onLoginConnected = () => {
+    triggerLoginConnected();
   };
   loginListener.onQRCodeGetPicture = ({ pngBase64QrcodeData, qrcodeUrl }) => {
     WebUiDataRuntime.setQQLoginQrcodeURL(qrcodeUrl);
@@ -230,7 +252,35 @@ async function handleLogin (
   };
 
   loginService.addKernelLoginListener(proxiedListenerOf(loginListener, logger));
-  loginService.connect();
+  const connected = loginService.connect();
+  if (!connected) {
+    logger.logWarn('[Core] [Login] loginService.connect() 返回 false', {
+      connected,
+      msfStatus: loginService.getMsfStatus(),
+    });
+  }
+
+  const CONNECT_WATCHDOG_MS = 15_000;
+  connectWatchdog = setTimeout(() => {
+    connectWatchdog = null;
+    if (context.isLogined || context.loginFlowInitialized || loginFlowStarting) {
+      return;
+    }
+    const msfStatus = loginService.getMsfStatus();
+    logger.logWarn('[Core] [Login] 等待登录服务连接超时，正在检查连接状态', { msfStatus });
+    if (msfStatus !== 2 && msfStatus !== 3) {
+      logger.logWarn('[Core] [Login] 检测到 MSF 已连接但未收到 onLoginConnected 回调，主动继续登录流程', { msfStatus });
+      triggerLoginConnected();
+      return;
+    }
+    const retried = loginService.connect();
+    logger.logWarn('[Core] [Login] 已重试连接登录服务', { retried, msfStatus: loginService.getMsfStatus() });
+    if (!retried) {
+      WebUiDataRuntime.setQQLoginError('QQ 登录服务连接超时，请检查网络或清理 QQ 缓存后重试');
+    }
+  }, CONNECT_WATCHDOG_MS);
+  connectWatchdog.unref();
+
   return await selfInfo;
 }
 async function handleLoginInner (context: { isLogined: boolean; loginFlowInitialized: boolean; }, logger: LogWrapper, loginService: NodeIKernelLoginService, quickLoginUin: string | undefined, historyLoginList: LoginListItem[], refreshQuickLoginList: QuickLoginListRefresher) {
@@ -740,7 +790,29 @@ export async function NCoreInitShell () {
     logger.logWarn('解析命令行参数失败，无法使用快速登录功能', error);
   }
 
-  const historyLoginList = (await loginService.getLoginList()).LocalLoginInfoList;
+  const LOGIN_LIST_TIMEOUT_MS = 15_000;
+  let historyLoginList: LoginListItem[] = [];
+  try {
+    historyLoginList = await new Promise<LoginListItem[]>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        logger.logWarn(`[Core] [Login] 获取历史登录列表超时 (${LOGIN_LIST_TIMEOUT_MS / 1000}s)，将跳过历史列表继续连接登录服务`);
+        resolve([]);
+      }, LOGIN_LIST_TIMEOUT_MS);
+      timer.unref();
+      Promise.resolve(loginService.getLoginList()).then(
+        (res) => {
+          clearTimeout(timer);
+          resolve(res?.LocalLoginInfoList ?? []);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+  } catch (error) {
+    logger.logError('[Core] [Login] 获取历史登录列表失败，将使用空列表继续启动:', error);
+  }
 
   const dataTimestape = new Date().getTime().toString();
   o3Service.reportAmgomWeather('login', 'a1', [dataTimestape, '0', '0']);

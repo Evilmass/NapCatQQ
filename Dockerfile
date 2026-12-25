@@ -145,6 +145,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     TZ=Asia/Shanghai \
     HOME=/app \
     XDG_CONFIG_HOME=/app/.config \
+    XDG_CACHE_HOME=/app/.cache \
+    XDG_DATA_HOME=/app/.local/share \
+    XDG_STATE_HOME=/app/.local/state \
     NAPCAT_MAIN_PATH=/app/napcat/napcat.mjs \
     NAPCAT_UID=1000 \
     NAPCAT_GID=1000 \
@@ -196,12 +199,24 @@ RUN apt-get update && \
       xdg-utils \
       xvfb \
     && fc-cache -f \
+    && dbus-uuidgen --ensure=/etc/machine-id \
+    && mkdir -p /tmp/.X11-unix \
+    && chmod 1777 /tmp/.X11-unix \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root runtime user and group
 RUN groupadd --gid 1000 napcat && \
     useradd --no-log-init --uid 1000 --gid 1000 --home-dir /app --shell /bin/bash napcat && \
-    mkdir -p /app/napcat/config /app/napcat/logs /app/napcat/plugins /app/napcat/cache /app/.config/QQ
+    mkdir -p \
+      /app/napcat/config \
+      /app/napcat/logs \
+      /app/napcat/plugins \
+      /app/napcat/cache \
+      /app/.config/QQ \
+      /app/.cache/fontconfig \
+      /app/.local/share \
+      /app/.local/state \
+      /app/.pki/nssdb
 
 WORKDIR /app
 
@@ -219,7 +234,7 @@ RUN find /opt/QQ -type d -exec chmod a+rx {} +
 COPY docker/entrypoint.sh /app/entrypoint.sh
 RUN sed -i 's/\r$//' /app/entrypoint.sh && \
     chmod +x /app/entrypoint.sh && \
-    chown -R 1000:1000 /app/napcat /app/.config
+    chown -R 1000:1000 /app/napcat /app/.config /app/.cache /app/.local /app/.pki
 
 # Persistent runtime directories
 VOLUME ["/app/napcat/config", "/app/napcat/logs", "/app/napcat/plugins", "/app/.config/QQ"]
