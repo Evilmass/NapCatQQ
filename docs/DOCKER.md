@@ -7,7 +7,7 @@
 本仓库根目录提供的 [`Dockerfile`](../Dockerfile) 采用三阶段构建（Multi-stage Build），支持 **`linux/amd64`** 与 **`linux/arm64`** 双架构：
 
 1. **Builder 阶段（`node:20-bookworm-slim`）**：使用 `pnpm@9` 安装工作区依赖，构建 `napcat-webui-frontend` 与 `napcat-shell`，清理开发依赖与非 Linux 二进制产物。
-2. **LinuxQQ 阶段（`debian:bookworm-slim`）**：根据构建架构自动下载对应版本的 LinuxQQ AppImage（对 `qqdl.gtimg.cn` 链接会在构建时通过腾讯官方 `UrlSign/GetSign` 接口动态签名，避免新版 `QQNTV2` 下载链接返回 HTTP 403），无 FUSE 解压至 `/opt/QQ` 并注入 `loadNapCat.js` 启动入口。该阶段与 NapCat 源码解耦，修改 NapCat 代码重建镜像时可直接复用缓存。
+2. **LinuxQQ 阶段（`debian:bookworm-slim`）**：根据构建架构优先下载配置或默认的 LinuxQQ AppImage（对 `qqdl.gtimg.cn` 链接会在构建时通过腾讯官方 `UrlSign/GetSign` 接口动态签名，避免新版 `QQNTV2` 下载链接返回 HTTP 403；若指定链接失效返回 404/403 或校验失败，则自动回退到腾讯官网 `https://im.qq.com/index/#/linux` 的官方配置解析最新正式版并重试），无 FUSE 解压至 `/opt/QQ` 并注入 `loadNapCat.js` 启动入口。该阶段与 NapCat 源码解耦，修改 NapCat 代码重建镜像时可直接复用缓存。
 3. **Runtime 阶段（`debian:bookworm-slim`）**：仅包含 LinuxQQ / Electron 运行依赖、`xvfb`、`ffmpeg`、中文字体、`tini` 与 `gosu`，默认以非 root 用户（UID/GID `1000:1000`）运行，并内置 WebUI 健康检查。
 
 > **FFmpeg 说明**：镜像默认使用 NapCat 内置的 Linux Native FFmpeg Addon，同时也预装了系统 `ffmpeg` / `ffprobe`。如需强制切换为命令行 FFmpeg，可通过环境变量 `FFMPEG_PATH=/usr/bin/ffmpeg`、`FFPROBE_PATH=/usr/bin/ffprobe` 指定。
@@ -82,10 +82,10 @@ http://<宿主机IP>:6099/webui
 # 使用默认参数构建（自动匹配当前宿主机架构）
 docker build -t napcatqq:local .
 
-# 指定 NapCat 版本号或自定义 LinuxQQ 下载地址（支持填 auto 自动获取最新版）
+# 指定 NapCat 版本号或自定义 LinuxQQ 下载地址（支持填 auto 自动获取最新版；指定链接失效时也会自动回退到官方最新版）
 docker build \
   --build-arg NAPCAT_VERSION=4.10.7 \
-  --build-arg QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_x86_64_01.AppImage" \
+  --build-arg QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_x86_64_01.AppImage" \
   -t napcatqq:local .
 ```
 
@@ -127,8 +127,8 @@ docker run -d \
 | 参数名 | 默认值 | 说明 |
 | --- | --- | --- |
 | `NAPCAT_VERSION` | 空 | 注入到构建产物中的 SemVer 版本号（如 `4.10.7`）；留空时构建插件会自动尝试获取最新 GitHub Tag，离线时回退为 `1.0.0-dev` |
-| `QQ_URL_X86_64` | 见 `Dockerfile` | `amd64` 架构 LinuxQQ AppImage 下载地址（设为 `auto` 时自动从腾讯 `pcConfig.json` 解析最新版；`qqdl.gtimg.cn` 链接会自动动态签名） |
-| `QQ_URL_ARM64` | 见 `Dockerfile` | `arm64` 架构 LinuxQQ AppImage 下载地址（设为 `auto` 时自动从腾讯 `pcConfig.json` 解析最新版；`qqdl.gtimg.cn` 链接会自动动态签名） |
+| `QQ_URL_X86_64` | 见 `Dockerfile` | `amd64` 架构 LinuxQQ AppImage 下载地址（优先使用指定链接；若链接失效返回 404/403 或设为 `auto`，则自动从官方 `https://im.qq.com/index/#/linux` 配置解析最新版；`qqdl.gtimg.cn` 链接会自动动态签名） |
+| `QQ_URL_ARM64` | 见 `Dockerfile` | `arm64` 架构 LinuxQQ AppImage 下载地址（优先使用指定链接；若链接失效返回 404/403 或设为 `auto`，则自动从官方 `https://im.qq.com/index/#/linux` 配置解析最新版；`qqdl.gtimg.cn` 链接会自动动态签名） |
 
 ---
 

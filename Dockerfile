@@ -49,8 +49,8 @@ FROM debian:bookworm-slim AS qq-installer
 ARG TARGETARCH
 # Default LinuxQQ URLs match .github/workflows/release-downstream.yml
 # Download URLs for LinuxQQ AppImage (x86_64 and arm64) from official Tencent servers: https://im.qq.com/index/#/linux
-ARG QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_x86_64_01.AppImage"
-ARG QQ_URL_ARM64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.37/release/816b3c79/QQ_3.2.35_261103_arm64_01.AppImage"
+ARG QQ_URL_X86_64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_x86_64_01.AppImage"
+ARG QQ_URL_ARM64="https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_arm64_01.AppImage"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -63,50 +63,21 @@ RUN apt-get update && \
 
 WORKDIR /tmp/qq-build
 
-# Download LinuxQQ AppImage, sign qqdl.gtimg.cn URL via Tencent UrlSign API (see NixOS/nixpkgs#569048),
-# extract without FUSE, and inject NapCat loader entrypoint
+COPY docker/download-qq.sh /tmp/qq-build/download-qq.sh
+
+# Download LinuxQQ AppImage (try configured URL first and sign qqdl.gtimg.cn URL via
+# Tencent UrlSign API; only fall back to latest official https://im.qq.com/index/#/linux
+# release when the configured URL fails), extract without FUSE, and inject NapCat loader
 RUN set -eux; \
+    sed -i 's/\r$//' /tmp/qq-build/download-qq.sh; \
+    chmod +x /tmp/qq-build/download-qq.sh; \
     ARCH="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     case "${ARCH}" in \
-      amd64) QQ_URL="${QQ_URL_X86_64}"; PC_CONFIG_KEY="x64DownloadUrl" ;; \
-      arm64) QQ_URL="${QQ_URL_ARM64}"; PC_CONFIG_KEY="armDownloadUrl" ;; \
+      amd64) QQ_URL="${QQ_URL_X86_64}" ;; \
+      arm64) QQ_URL="${QQ_URL_ARM64}" ;; \
       *) echo "Unsupported architecture: ${ARCH}" >&2; exit 1 ;; \
     esac; \
-    if [ -z "${QQ_URL}" ] || [ "${QQ_URL}" = "auto" ]; then \
-      QQ_URL="$(curl --fail --silent --show-error --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 60 \
-        'https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/pcConfig.json' \
-        | jq -r --arg key "${PC_CONFIG_KEY}" '.Linux[$key].appimage // empty')"; \
-      if [ -z "${QQ_URL}" ]; then \
-        echo "Failed to resolve LinuxQQ AppImage URL from pcConfig.json" >&2; \
-        exit 1; \
-      fi; \
-    fi; \
-    DOWNLOAD_URL="${QQ_URL}"; \
-    case "${QQ_URL}" in \
-      https://qqdl.gtimg.cn/*) \
-        case "${QQ_URL}" in \
-          *sign=*) ;; \
-          *) \
-            SIGN_PAYLOAD="$(jq -nc --arg url "${QQ_URL}" '{url: $url}')"; \
-            SIGN_RESP="$(curl --fail --silent --show-error --retry 5 --retry-delay 5 \
-              --connect-timeout 30 --max-time 60 \
-              -X POST 'https://im.qq.com/http2rpc/gotrpc/noauth/trpc.qqntv2.urlsign.UrlSign/GetSign' \
-              -H 'Content-Type: application/json' \
-              -H 'x-oidb: {"uint32_command":"0x9b8e","uint32_service_type":1}' \
-              -H 'Origin: https://im.qq.com' \
-              -H 'Referer: https://im.qq.com/' \
-              --data "${SIGN_PAYLOAD}")"; \
-            DOWNLOAD_URL="$(printf '%s' "${SIGN_RESP}" | jq -r '.data.url // empty')"; \
-            if [ -z "${DOWNLOAD_URL}" ]; then \
-              echo "Failed to sign LinuxQQ URL: ${SIGN_RESP}" >&2; \
-              exit 1; \
-            fi; \
-            ;; \
-        esac; \
-        ;; \
-    esac; \
-    curl --fail --location --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 600 \
-      --output linuxqq.AppImage "${DOWNLOAD_URL}"; \
+    /tmp/qq-build/download-qq.sh "${ARCH}" "${QQ_URL}" linuxqq.AppImage; \
     chmod +x linuxqq.AppImage; \
     ./linuxqq.AppImage --appimage-extract >/dev/null; \
     if [ -d squashfs-root/opt/QQ ]; then \

@@ -30,7 +30,7 @@ checkVersion.sh
 !.env.example
 packages/napcat-develop/config/.env
 
-# Docker & Documentation (keep docker/entrypoint.sh!)
+# Docker & Documentation (keep docker/entrypoint.sh and docker/download-qq.sh!)
 Dockerfile
 docker-compose*.yml
 docker-compose*.yaml
